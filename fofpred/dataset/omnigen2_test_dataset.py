@@ -10,7 +10,7 @@ import torch
 
 from datasets import load_dataset, concatenate_datasets
 
-from ..pipelines.omnigen2.pipeline_omnigen2 import OmniGen2ImageProcessor
+from ..pipelines.image_processor import OmniGen2ImageProcessor
 
 class OmniGen2TestDataset(torch.utils.data.Dataset):
     SYSTEM_PROMPT = "You are a helpful assistant that generates high-quality images based on user instructions."

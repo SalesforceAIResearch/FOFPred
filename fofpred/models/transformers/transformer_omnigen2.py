@@ -10,12 +10,20 @@ from diffusers.loaders.single_file_model import FromOriginalModelMixin
 from diffusers.models.attention_processor import Attention
 from diffusers.models.modeling_outputs import Transformer2DModelOutput
 from diffusers.models.modeling_utils import ModelMixin
-from diffusers.utils import USE_PEFT_BACKEND, logging, scale_lora_layers, unscale_lora_layers
+from diffusers.utils import (
+    USE_PEFT_BACKEND,
+    logging,
+    scale_lora_layers,
+    unscale_lora_layers,
+)
 from einops import rearrange
 
 from ...utils.import_utils import is_triton_available
 from ...utils.teacache_util import TeaCacheParams
-from ..attention_processor import OmniGen2AttnProcessor, OmniGen2AttnProcessorFlash2Varlen
+from ..attention_processor import (
+    OmniGen2AttnProcessor,
+    OmniGen2AttnProcessorFlash2Varlen,
+)
 from .block_lumina2 import (
     Lumina2CombinedTimestepCaptionEmbedding,
     LuminaFeedForward,
@@ -30,7 +38,11 @@ else:
     from torch.nn import RMSNorm
 
 from ...cache_functions import cal_type
-from ...taylorseer_utils import derivative_approximation, taylor_cache_init, taylor_formula
+from ...taylorseer_utils import (
+    derivative_approximation,
+    taylor_cache_init,
+    taylor_formula,
+)
 
 logger = logging.get_logger(__name__)
 
@@ -93,12 +105,17 @@ class OmniGen2TransformerBlock(nn.Module):
 
         # Initialize feed-forward network
         self.feed_forward = LuminaFeedForward(
-            dim=dim, inner_dim=4 * dim, multiple_of=multiple_of, ffn_dim_multiplier=ffn_dim_multiplier
+            dim=dim,
+            inner_dim=4 * dim,
+            multiple_of=multiple_of,
+            ffn_dim_multiplier=ffn_dim_multiplier,
         )
 
         # Initialize normalization layers
         if modulation:
-            self.norm1 = LuminaRMSNormZero(embedding_dim=dim, norm_eps=norm_eps, norm_elementwise_affine=True)
+            self.norm1 = LuminaRMSNormZero(
+                embedding_dim=dim, norm_eps=norm_eps, norm_elementwise_affine=True
+            )
         else:
             self.norm1 = RMSNorm(dim, eps=norm_eps)
 
@@ -156,22 +173,36 @@ class OmniGen2TransformerBlock(nn.Module):
                     self.current["module"] = "total"
                     taylor_cache_init(cache_dic=self.cache_dic, current=self.current)
 
-                    norm_hidden_states, gate_msa, scale_mlp, gate_mlp = self.norm1(hidden_states, temb)
+                    norm_hidden_states, gate_msa, scale_mlp, gate_mlp = self.norm1(
+                        hidden_states, temb
+                    )
                     attn_output = self.attn(
                         hidden_states=norm_hidden_states,
                         encoder_hidden_states=norm_hidden_states,
                         attention_mask=attention_mask,
                         image_rotary_emb=image_rotary_emb,
                     )
-                    hidden_states = hidden_states + gate_msa.unsqueeze(1).tanh() * self.norm2(attn_output)
-                    mlp_output = self.feed_forward(self.ffn_norm1(hidden_states) * (1 + scale_mlp.unsqueeze(1)))
-                    hidden_states = hidden_states + gate_mlp.unsqueeze(1).tanh() * self.ffn_norm2(mlp_output)
+                    hidden_states = hidden_states + gate_msa.unsqueeze(
+                        1
+                    ).tanh() * self.norm2(attn_output)
+                    mlp_output = self.feed_forward(
+                        self.ffn_norm1(hidden_states) * (1 + scale_mlp.unsqueeze(1))
+                    )
+                    hidden_states = hidden_states + gate_mlp.unsqueeze(
+                        1
+                    ).tanh() * self.ffn_norm2(mlp_output)
 
-                    derivative_approximation(cache_dic=self.cache_dic, current=self.current, feature=hidden_states)
+                    derivative_approximation(
+                        cache_dic=self.cache_dic,
+                        current=self.current,
+                        feature=hidden_states,
+                    )
 
                 elif self.current["type"] == "Taylor":
                     self.current["module"] = "total"
-                    hidden_states = taylor_formula(cache_dic=self.cache_dic, current=self.current)
+                    hidden_states = taylor_formula(
+                        cache_dic=self.cache_dic, current=self.current
+                    )
             else:
                 norm_hidden_states = self.norm1(hidden_states)
                 attn_output = self.attn(
@@ -188,16 +219,24 @@ class OmniGen2TransformerBlock(nn.Module):
                 if temb is None:
                     raise ValueError("temb must be provided when modulation is enabled")
 
-                norm_hidden_states, gate_msa, scale_mlp, gate_mlp = self.norm1(hidden_states, temb)
+                norm_hidden_states, gate_msa, scale_mlp, gate_mlp = self.norm1(
+                    hidden_states, temb
+                )
                 attn_output = self.attn(
                     hidden_states=norm_hidden_states,
                     encoder_hidden_states=norm_hidden_states,
                     attention_mask=attention_mask,
                     image_rotary_emb=image_rotary_emb,
                 )
-                hidden_states = hidden_states + gate_msa.unsqueeze(1).tanh() * self.norm2(attn_output)
-                mlp_output = self.feed_forward(self.ffn_norm1(hidden_states) * (1 + scale_mlp.unsqueeze(1)))
-                hidden_states = hidden_states + gate_mlp.unsqueeze(1).tanh() * self.ffn_norm2(mlp_output)
+                hidden_states = hidden_states + gate_msa.unsqueeze(
+                    1
+                ).tanh() * self.norm2(attn_output)
+                mlp_output = self.feed_forward(
+                    self.ffn_norm1(hidden_states) * (1 + scale_mlp.unsqueeze(1))
+                )
+                hidden_states = hidden_states + gate_mlp.unsqueeze(
+                    1
+                ).tanh() * self.ffn_norm2(mlp_output)
             else:
                 norm_hidden_states = self.norm1(hidden_states)
                 attn_output = self.attn(
@@ -213,9 +252,11 @@ class OmniGen2TransformerBlock(nn.Module):
         return hidden_states
 
 
-class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, FromOriginalModelMixin):
+class OmniGen2Transformer3DModel(
+    ModelMixin, ConfigMixin, PeftAdapterMixin, FromOriginalModelMixin
+):
     """
-    OmniGen2 Transformer 2D Model.
+    OmniGen2 Transformer 3D Model (modified to output frame sequences).
 
     A transformer-based diffusion model for image generation with:
     - Patch-based image processing
@@ -297,7 +338,10 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
         )
 
         self.time_caption_embed = Lumina2CombinedTimestepCaptionEmbedding(
-            hidden_size=hidden_size, text_feat_dim=text_feat_dim, norm_eps=norm_eps, timestep_scale=timestep_scale
+            hidden_size=hidden_size,
+            text_feat_dim=text_feat_dim,
+            norm_eps=norm_eps,
+            timestep_scale=timestep_scale,
         )
 
         # Initialize transformer blocks
@@ -373,7 +417,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
         )
 
         # Add learnable embeddings to distinguish different images
-        self.image_index_embedding = nn.Parameter(torch.randn(5, hidden_size))  # support max 5 ref images
+        self.image_index_embedding = nn.Parameter(
+            torch.randn(5, hidden_size)
+        )  # support max 5 ref images
 
         self.gradient_checkpointing = False
 
@@ -426,7 +472,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
         max_combined_img_len = max(
             [
                 img_len + sum(ref_img_len)
-                for img_len, ref_img_len in zip(l_effective_img_len_summed, l_effective_ref_img_len)
+                for img_len, ref_img_len in zip(
+                    l_effective_img_len_summed, l_effective_ref_img_len
+                )
             ]
         )
 
@@ -437,23 +485,31 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
             shift = 0
             for j, ref_img_len in enumerate(l_effective_ref_img_len[i]):
                 ref_image_hidden_states[i, shift : shift + ref_img_len, :] = (
-                    ref_image_hidden_states[i, shift : shift + ref_img_len, :] + self.image_index_embedding[j]
+                    ref_image_hidden_states[i, shift : shift + ref_img_len, :]
+                    + self.image_index_embedding[j]
                 )
                 shift += ref_img_len
 
         for layer in self.noise_refiner:
-            hidden_states = layer(hidden_states, padded_img_mask, noise_rotary_emb, temb)
+            hidden_states = layer(
+                hidden_states, padded_img_mask, noise_rotary_emb, temb
+            )
 
         flat_l_effective_ref_img_len = list(itertools.chain(*l_effective_ref_img_len))
         num_ref_images = len(flat_l_effective_ref_img_len)
         max_ref_img_len = max(flat_l_effective_ref_img_len)
 
-        batch_ref_img_mask = ref_image_hidden_states.new_zeros(num_ref_images, max_ref_img_len, dtype=torch.bool)
+        batch_ref_img_mask = ref_image_hidden_states.new_zeros(
+            num_ref_images, max_ref_img_len, dtype=torch.bool
+        )
         batch_ref_image_hidden_states = ref_image_hidden_states.new_zeros(
             num_ref_images, max_ref_img_len, self.config.hidden_size
         )
         batch_ref_img_rotary_emb = hidden_states.new_zeros(
-            num_ref_images, max_ref_img_len, ref_img_rotary_emb.shape[-1], dtype=ref_img_rotary_emb.dtype
+            num_ref_images,
+            max_ref_img_len,
+            ref_img_rotary_emb.shape[-1],
+            dtype=ref_img_rotary_emb.dtype,
         )
         batch_temb = temb.new_zeros(num_ref_images, *temb.shape[1:], dtype=temb.dtype)
 
@@ -463,10 +519,12 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
             shift = 0
             for ref_img_len in l_effective_ref_img_len[i]:
                 batch_ref_img_mask[idx, :ref_img_len] = True
-                batch_ref_image_hidden_states[idx, :ref_img_len] = ref_image_hidden_states[
+                batch_ref_image_hidden_states[idx, :ref_img_len] = (
+                    ref_image_hidden_states[i, shift : shift + ref_img_len]
+                )
+                batch_ref_img_rotary_emb[idx, :ref_img_len] = ref_img_rotary_emb[
                     i, shift : shift + ref_img_len
                 ]
-                batch_ref_img_rotary_emb[idx, :ref_img_len] = ref_img_rotary_emb[i, shift : shift + ref_img_len]
                 batch_temb[idx] = temb[i]
                 shift += ref_img_len
                 idx += 1
@@ -474,7 +532,10 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
         # refine ref imgs separately
         for layer in self.ref_image_refiner:
             batch_ref_image_hidden_states = layer(
-                batch_ref_image_hidden_states, batch_ref_img_mask, batch_ref_img_rotary_emb, batch_temb
+                batch_ref_image_hidden_states,
+                batch_ref_img_mask,
+                batch_ref_img_rotary_emb,
+                batch_temb,
             )
 
         # batch of ref imgs to sequence
@@ -482,16 +543,24 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
         for i in range(batch_size):
             shift = 0
             for ref_img_len in l_effective_ref_img_len[i]:
-                ref_image_hidden_states[i, shift : shift + ref_img_len] = batch_ref_image_hidden_states[
-                    idx, :ref_img_len
-                ]
+                ref_image_hidden_states[i, shift : shift + ref_img_len] = (
+                    batch_ref_image_hidden_states[idx, :ref_img_len]
+                )
                 shift += ref_img_len
                 idx += 1
 
-        combined_img_hidden_states = hidden_states.new_zeros(batch_size, max_combined_img_len, self.config.hidden_size)
-        for i, (ref_img_len, img_len) in enumerate(zip(l_effective_ref_img_len, l_effective_img_len_summed)):
-            combined_img_hidden_states[i, : sum(ref_img_len)] = ref_image_hidden_states[i, : sum(ref_img_len)]
-            combined_img_hidden_states[i, sum(ref_img_len) : sum(ref_img_len) + img_len] = hidden_states[i, :img_len]
+        combined_img_hidden_states = hidden_states.new_zeros(
+            batch_size, max_combined_img_len, self.config.hidden_size
+        )
+        for i, (ref_img_len, img_len) in enumerate(
+            zip(l_effective_ref_img_len, l_effective_img_len_summed)
+        ):
+            combined_img_hidden_states[i, : sum(ref_img_len)] = ref_image_hidden_states[
+                i, : sum(ref_img_len)
+            ]
+            combined_img_hidden_states[
+                i, sum(ref_img_len) : sum(ref_img_len) + img_len
+            ] = hidden_states[i, :img_len]
 
         return combined_img_hidden_states
 
@@ -504,16 +573,26 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
             img_sizes = [(img.size(1), img.size(2)) for img in hidden_states]
             l_effective_img_len = [(H // p) * (W // p) for (H, W) in img_sizes]
         else:
-            img_sizes = [[(img.size(1), img.size(2)) for img in imgs] for imgs in hidden_states]
-            l_effective_img_len = [[(H // p) * (W // p) for (H, W) in _img_sizes] for _img_sizes in img_sizes]
+            img_sizes = [
+                [(img.size(1), img.size(2)) for img in imgs] for imgs in hidden_states
+            ]
+            l_effective_img_len = [
+                [(H // p) * (W // p) for (H, W) in _img_sizes]
+                for _img_sizes in img_sizes
+            ]
 
         if ref_image_hidden_states is not None:
             ref_img_sizes = [
-                [(img.size(1), img.size(2)) for img in imgs] if imgs is not None else None
+                [(img.size(1), img.size(2)) for img in imgs]
+                if imgs is not None
+                else None
                 for imgs in ref_image_hidden_states
             ]
             l_effective_ref_img_len = [
-                [(ref_img_size[0] // p) * (ref_img_size[1] // p) for ref_img_size in _ref_img_sizes]
+                [
+                    (ref_img_size[0] // p) * (ref_img_size[1] // p)
+                    for ref_img_size in _ref_img_sizes
+                ]
                 if _ref_img_sizes is not None
                 else [0]
                 for _ref_img_sizes in ref_img_sizes
@@ -522,7 +601,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
             ref_img_sizes = [None for _ in range(batch_size)]
             l_effective_ref_img_len = [[0] for _ in range(batch_size)]
 
-        max_ref_img_len = max([sum(ref_img_len) for ref_img_len in l_effective_ref_img_len])
+        max_ref_img_len = max(
+            [sum(ref_img_len) for ref_img_len in l_effective_ref_img_len]
+        )
         if len(hidden_states[0].shape) == 4:
             max_img_len = max([sum(img_len) for img_len in l_effective_img_len])
         else:
@@ -535,7 +616,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
                 imgs = []
                 for ref_img in ref_image_hidden_states[i]:
                     C, H, W = ref_img.size()
-                    ref_img = rearrange(ref_img, "c (h p1) (w p2) -> (h w) (p1 p2 c)", p1=p, p2=p)
+                    ref_img = rearrange(
+                        ref_img, "c (h p1) (w p2) -> (h w) (p1 p2 c)", p1=p, p2=p
+                    )
                     imgs.append(ref_img)
 
                 img = torch.cat(imgs, dim=0)
@@ -551,7 +634,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
                 batch_img_patches = []
                 for img in hidden_states[i]:
                     C, H, W = img.size()
-                    img = rearrange(img, "c (h p1) (w p2) -> (h w) (p1 p2 c)", p1=p, p2=p)
+                    img = rearrange(
+                        img, "c (h p1) (w p2) -> (h w) (p1 p2 c)", p1=p, p2=p
+                    )
                     batch_img_patches.append(img)
                 # Concatenate patches for the current batch item across time
                 flat_hidden_states.append(torch.cat(batch_img_patches, dim=0))
@@ -570,22 +655,36 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
             device=device,
             dtype=flat_hidden_states[0].dtype,
         )
-        padded_ref_img_mask = torch.zeros(batch_size, max_ref_img_len, dtype=torch.bool, device=device)
+        padded_ref_img_mask = torch.zeros(
+            batch_size, max_ref_img_len, dtype=torch.bool, device=device
+        )
         for i in range(batch_size):
             if ref_img_sizes[i] is not None:
-                padded_ref_img_hidden_states[i, : sum(l_effective_ref_img_len[i])] = flat_ref_img_hidden_states[i]
+                padded_ref_img_hidden_states[i, : sum(l_effective_ref_img_len[i])] = (
+                    flat_ref_img_hidden_states[i]
+                )
                 padded_ref_img_mask[i, : sum(l_effective_ref_img_len[i])] = True
 
         padded_hidden_states = torch.zeros(
-            batch_size, max_img_len, flat_hidden_states[0].shape[-1], device=device, dtype=flat_hidden_states[0].dtype
+            batch_size,
+            max_img_len,
+            flat_hidden_states[0].shape[-1],
+            device=device,
+            dtype=flat_hidden_states[0].dtype,
         )
-        padded_img_mask = torch.zeros(batch_size, max_img_len, dtype=torch.bool, device=device)
+        padded_img_mask = torch.zeros(
+            batch_size, max_img_len, dtype=torch.bool, device=device
+        )
         for i in range(batch_size):
             if len(hidden_states[0].shape) == 4:  # New case
-                padded_hidden_states[i, : sum(l_effective_img_len[i])] = flat_hidden_states[i]
+                padded_hidden_states[i, : sum(l_effective_img_len[i])] = (
+                    flat_hidden_states[i]
+                )
                 padded_img_mask[i, : sum(l_effective_img_len[i])] = True
             else:
-                padded_hidden_states[i, : l_effective_img_len[i]] = flat_hidden_states[i]
+                padded_hidden_states[i, : l_effective_img_len[i]] = flat_hidden_states[
+                    i
+                ]
                 padded_img_mask[i, : l_effective_img_len[i]] = True
 
         return (
@@ -624,8 +723,13 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
             # weight the lora layers by setting `lora_scale` for each PEFT layer
             scale_lora_layers(self, lora_scale)
         else:
-            if attention_kwargs is not None and attention_kwargs.get("scale", None) is not None:
-                logger.warning("Passing `scale` via `attention_kwargs` when not using the PEFT backend is ineffective.")
+            if (
+                attention_kwargs is not None
+                and attention_kwargs.get("scale", None) is not None
+            ):
+                logger.warning(
+                    "Passing `scale` via `attention_kwargs` when not using the PEFT backend is ineffective."
+                )
 
         # 1. Condition, positional & patch embedding
         batch_size = len(hidden_states)
@@ -637,7 +741,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
 
         device = hidden_states[0].device
 
-        temb, text_hidden_states = self.time_caption_embed(timestep, text_hidden_states, hidden_states[0].dtype)
+        temb, text_hidden_states = self.time_caption_embed(
+            timestep, text_hidden_states, hidden_states[0].dtype
+        )
 
         (
             hidden_states,
@@ -669,7 +775,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
 
         # 2. Context refinement
         for layer in self.context_refiner:
-            text_hidden_states = layer(text_hidden_states, text_attention_mask, context_rotary_emb)
+            text_hidden_states = layer(
+                text_hidden_states, text_attention_mask, context_rotary_emb
+            )
 
         combined_img_hidden_states = self.img_patch_embed_and_refine(
             hidden_states,
@@ -686,32 +794,49 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
         # 3. Joint Transformer blocks
         max_seq_len = max(seq_lengths)
 
-        attention_mask = hidden_states.new_zeros(batch_size, max_seq_len, dtype=torch.bool)
-        joint_hidden_states = hidden_states.new_zeros(batch_size, max_seq_len, self.config.hidden_size)
-        for i, (encoder_seq_len, seq_len) in enumerate(zip(encoder_seq_lengths, seq_lengths)):
+        attention_mask = hidden_states.new_zeros(
+            batch_size, max_seq_len, dtype=torch.bool
+        )
+        joint_hidden_states = hidden_states.new_zeros(
+            batch_size, max_seq_len, self.config.hidden_size
+        )
+        for i, (encoder_seq_len, seq_len) in enumerate(
+            zip(encoder_seq_lengths, seq_lengths)
+        ):
             attention_mask[i, :seq_len] = True
-            joint_hidden_states[i, :encoder_seq_len] = text_hidden_states[i, :encoder_seq_len]
-            joint_hidden_states[i, encoder_seq_len:seq_len] = combined_img_hidden_states[i, : seq_len - encoder_seq_len]
+            joint_hidden_states[i, :encoder_seq_len] = text_hidden_states[
+                i, :encoder_seq_len
+            ]
+            joint_hidden_states[i, encoder_seq_len:seq_len] = (
+                combined_img_hidden_states[i, : seq_len - encoder_seq_len]
+            )
 
         hidden_states = joint_hidden_states
 
         if self.enable_teacache:
             teacache_hidden_states = hidden_states.clone()
             teacache_temb = temb.clone()
-            modulated_inp, _, _, _ = self.layers[0].norm1(teacache_hidden_states, teacache_temb)
+            modulated_inp, _, _, _ = self.layers[0].norm1(
+                teacache_hidden_states, teacache_temb
+            )
             if self.teacache_params.is_first_or_last_step:
                 should_calc = True
                 self.teacache_params.accumulated_rel_l1_distance = 0
             else:
                 self.teacache_params.accumulated_rel_l1_distance += self.rescale_func(
                     (
-                        (modulated_inp - self.teacache_params.previous_modulated_inp).abs().mean()
+                        (modulated_inp - self.teacache_params.previous_modulated_inp)
+                        .abs()
+                        .mean()
                         / self.teacache_params.previous_modulated_inp.abs().mean()
                     )
                     .cpu()
                     .item()
                 )
-                if self.teacache_params.accumulated_rel_l1_distance < self.teacache_rel_l1_thresh:
+                if (
+                    self.teacache_params.accumulated_rel_l1_distance
+                    < self.teacache_rel_l1_thresh
+                ):
                     should_calc = False
                 else:
                     should_calc = True
@@ -729,8 +854,12 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
                             layer, hidden_states, attention_mask, rotary_emb, temb
                         )
                     else:
-                        hidden_states = layer(hidden_states, attention_mask, rotary_emb, temb)
-                self.teacache_params.previous_residual = hidden_states - ori_hidden_states
+                        hidden_states = layer(
+                            hidden_states, attention_mask, rotary_emb, temb
+                        )
+                self.teacache_params.previous_residual = (
+                    hidden_states - ori_hidden_states
+                )
         else:
             if enable_taylorseer:
                 self.current["stream"] = "layers_stream"
@@ -747,7 +876,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
                         layer, hidden_states, attention_mask, rotary_emb, temb
                     )
                 else:
-                    hidden_states = layer(hidden_states, attention_mask, rotary_emb, temb)
+                    hidden_states = layer(
+                        hidden_states, attention_mask, rotary_emb, temb
+                    )
 
         # 4. Output norm & projection
         hidden_states = self.norm_out(hidden_states, temb)
@@ -755,7 +886,9 @@ class OmniGen2Transformer2DModel(ModelMixin, ConfigMixin, PeftAdapterMixin, From
         p = self.config.patch_size
         output = []
 
-        for i, (img_size, img_len, seq_len) in enumerate(zip(img_sizes, l_effective_img_len, seq_lengths)):
+        for i, (img_size, img_len, seq_len) in enumerate(
+            zip(img_sizes, l_effective_img_len, seq_lengths)
+        ):
             if isinstance(img_len, list):
                 batch_output = []
                 cur_st = seq_len - sum(img_len)

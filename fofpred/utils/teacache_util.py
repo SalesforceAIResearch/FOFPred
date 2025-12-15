@@ -24,7 +24,7 @@ import torch
 @dataclass
 class TeaCacheParams:
     """
-    TeaCache parameters for `OmniGen2Transformer2DModel`
+    TeaCache parameters for `OmniGen2Transformer3DModel`
     See https://github.com/ali-vilab/TeaCache/ for a more comprehensive understanding
 
     Args:

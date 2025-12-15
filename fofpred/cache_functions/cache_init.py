@@ -1,6 +1,6 @@
 # Modified from https://github.com/Shenyi-Z/TaylorSeer/blob/main/TaylorSeers-xDiT/taylorseer_flux/cache_functions/cache_init.py
 
-# Type hinting would cause circular import, self should be `OmniGen2Pipeline`
+# Type hinting would cause circular import, self should be `FOFPredPipeline`
 def cache_init(self, num_steps: int):
     '''
     Initialization for cache.

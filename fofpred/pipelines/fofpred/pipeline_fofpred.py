@@ -1,7 +1,7 @@
 """
-OmniGen2 Diffusion Pipeline
+FOFPred Diffusion Pipeline.
 
-Copyright 2025 BAAI, The OmniGen2 Team and The HuggingFace Team. All rights reserved.
+Modified from OmniGen2 Diffusion Pipeline (By OmniGen2 Team and The HuggingFace Team).
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -38,7 +38,7 @@ from transformers import Qwen2_5_VLForConditionalGeneration
 from fofpred.pipelines.image_processor import OmniGen2ImageProcessor
 from fofpred.utils.teacache_util import TeaCacheParams
 
-from ...models.transformers import OmniGen2Transformer2DModel
+from ...models.transformers import OmniGen2Transformer3DModel
 from ...models.transformers.repo import OmniGen2RotaryPosEmbed
 from ..lora_pipeline import OmniGen2LoraLoaderMixin
 
@@ -98,7 +98,9 @@ def retrieve_timesteps(
         second element is the number of inference steps.
     """
     if timesteps is not None:
-        accepts_timesteps = "timesteps" in set(inspect.signature(scheduler.set_timesteps).parameters.keys())
+        accepts_timesteps = "timesteps" in set(
+            inspect.signature(scheduler.set_timesteps).parameters.keys()
+        )
         if not accepts_timesteps:
             raise ValueError(
                 f"The current scheduler class {scheduler.__class__}'s `set_timesteps` does not support custom"
@@ -113,7 +115,7 @@ def retrieve_timesteps(
     return timesteps, num_inference_steps
 
 
-class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
+class FOFPredPipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
     """
     Pipeline for text-to-image generation using OmniGen2.
 
@@ -124,7 +126,7 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
     - FlowMatchEulerDiscreteScheduler for noise scheduling
 
     Args:
-        transformer (OmniGen2Transformer2DModel): The transformer model for image generation.
+        transformer (OmniGen2Transformer3DModel): The transformer model for image generation.
         vae (AutoencoderKL): The VAE model for image encoding/decoding.
         scheduler (FlowMatchEulerDiscreteScheduler): The scheduler for noise scheduling.
         text_encoder (Qwen2_5_VLModel): The text encoder model.
@@ -135,7 +137,7 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
 
     def __init__(
         self,
-        transformer: OmniGen2Transformer2DModel,
+        transformer: OmniGen2Transformer3DModel,
         vae: AutoencoderKL,
         scheduler: FlowMatchEulerDiscreteScheduler,
         mllm: Qwen2_5_VLForConditionalGeneration,
@@ -153,11 +155,21 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
         """
         super().__init__()
 
-        self.register_modules(transformer=transformer, vae=vae, scheduler=scheduler, mllm=mllm, processor=processor)
-        self.vae_scale_factor = (
-            2 ** (len(self.vae.config.block_out_channels) - 1) if hasattr(self, "vae") and self.vae is not None else 8
+        self.register_modules(
+            transformer=transformer,
+            vae=vae,
+            scheduler=scheduler,
+            mllm=mllm,
+            processor=processor,
         )
-        self.image_processor = OmniGen2ImageProcessor(vae_scale_factor=self.vae_scale_factor * 2, do_resize=True)
+        self.vae_scale_factor = (
+            2 ** (len(self.vae.config.block_out_channels) - 1)
+            if hasattr(self, "vae") and self.vae is not None
+            else 8
+        )
+        self.image_processor = OmniGen2ImageProcessor(
+            vae_scale_factor=self.vae_scale_factor * 2, do_resize=True
+        )
         self.default_sample_size = 128
 
     def prepare_latents(
@@ -198,7 +210,9 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
             shape = (batch_size, num_channels_latents, height, width)
 
         if latents is None:
-            latents = randn_tensor(shape, generator=generator, device=device, dtype=dtype)
+            latents = randn_tensor(
+                shape, generator=generator, device=device, dtype=dtype
+            )
         else:
             latents = latents.to(device)
         return latents
@@ -254,7 +268,9 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                     img_j = self.image_processor.preprocess(
                         img_j, max_pixels=max_pixels, max_side_length=max_side_length
                     )
-                    ref_latents.append(self.encode_vae(img_j.to(device=device)).squeeze(0))
+                    ref_latents.append(
+                        self.encode_vae(img_j.to(device=device)).squeeze(0)
+                    )
             else:
                 ref_latents = None
             for _ in range(num_images_per_prompt):
@@ -302,10 +318,16 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
         )
 
         text_input_ids = text_inputs.input_ids.to(device)
-        untruncated_ids = self.processor.tokenizer(prompt, padding="longest", return_tensors="pt").input_ids.to(device)
+        untruncated_ids = self.processor.tokenizer(
+            prompt, padding="longest", return_tensors="pt"
+        ).input_ids.to(device)
 
-        if untruncated_ids.shape[-1] >= text_input_ids.shape[-1] and not torch.equal(text_input_ids, untruncated_ids):
-            removed_text = self.processor.tokenizer.batch_decode(untruncated_ids[:, max_sequence_length - 1 : -1])
+        if untruncated_ids.shape[-1] >= text_input_ids.shape[-1] and not torch.equal(
+            text_input_ids, untruncated_ids
+        ):
+            removed_text = self.processor.tokenizer.batch_decode(
+                untruncated_ids[:, max_sequence_length - 1 : -1]
+            )
             logger.warning(
                 "The following part of your input was truncated because Gemma can only handle sequences up to"
                 f" {max_sequence_length} tokens: {removed_text}"
@@ -337,7 +359,9 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
             },
             {"role": "user", "content": prompt},
         ]
-        prompt = self.processor.tokenizer.apply_chat_template(prompt, tokenize=False, add_generation_prompt=False)
+        prompt = self.processor.tokenizer.apply_chat_template(
+            prompt, tokenize=False, add_generation_prompt=False
+        )
         return prompt
 
     def encode_prompt(
@@ -394,17 +418,28 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
         batch_size, seq_len, _ = prompt_embeds.shape
         # duplicate text embeddings and attention mask for each generation per prompt, using mps friendly method
         prompt_embeds = prompt_embeds.repeat(1, num_images_per_prompt, 1)
-        prompt_embeds = prompt_embeds.view(batch_size * num_images_per_prompt, seq_len, -1)
+        prompt_embeds = prompt_embeds.view(
+            batch_size * num_images_per_prompt, seq_len, -1
+        )
         prompt_attention_mask = prompt_attention_mask.repeat(num_images_per_prompt, 1)
-        prompt_attention_mask = prompt_attention_mask.view(batch_size * num_images_per_prompt, -1)
+        prompt_attention_mask = prompt_attention_mask.view(
+            batch_size * num_images_per_prompt, -1
+        )
 
         # Get negative embeddings for classifier free guidance
         if do_classifier_free_guidance and negative_prompt_embeds is None:
             negative_prompt = negative_prompt if negative_prompt is not None else ""
 
             # Normalize str to list
-            negative_prompt = batch_size * [negative_prompt] if isinstance(negative_prompt, str) else negative_prompt
-            negative_prompt = [self._apply_chat_template(_negative_prompt) for _negative_prompt in negative_prompt]
+            negative_prompt = (
+                batch_size * [negative_prompt]
+                if isinstance(negative_prompt, str)
+                else negative_prompt
+            )
+            negative_prompt = [
+                self._apply_chat_template(_negative_prompt)
+                for _negative_prompt in negative_prompt
+            ]
 
             if prompt is not None and type(prompt) is not type(negative_prompt):
                 raise TypeError(
@@ -419,20 +454,35 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                     f" {prompt} has batch size {batch_size}. Please make sure that passed `negative_prompt` matches"
                     " the batch size of `prompt`."
                 )
-            negative_prompt_embeds, negative_prompt_attention_mask = self._get_qwen2_prompt_embeds(
-                prompt=negative_prompt,
-                device=device,
-                max_sequence_length=max_sequence_length,
+            negative_prompt_embeds, negative_prompt_attention_mask = (
+                self._get_qwen2_prompt_embeds(
+                    prompt=negative_prompt,
+                    device=device,
+                    max_sequence_length=max_sequence_length,
+                )
             )
 
             batch_size, seq_len, _ = negative_prompt_embeds.shape
             # duplicate text embeddings and attention mask for each generation per prompt, using mps friendly method
-            negative_prompt_embeds = negative_prompt_embeds.repeat(1, num_images_per_prompt, 1)
-            negative_prompt_embeds = negative_prompt_embeds.view(batch_size * num_images_per_prompt, seq_len, -1)
-            negative_prompt_attention_mask = negative_prompt_attention_mask.repeat(num_images_per_prompt, 1)
-            negative_prompt_attention_mask = negative_prompt_attention_mask.view(batch_size * num_images_per_prompt, -1)
+            negative_prompt_embeds = negative_prompt_embeds.repeat(
+                1, num_images_per_prompt, 1
+            )
+            negative_prompt_embeds = negative_prompt_embeds.view(
+                batch_size * num_images_per_prompt, seq_len, -1
+            )
+            negative_prompt_attention_mask = negative_prompt_attention_mask.repeat(
+                num_images_per_prompt, 1
+            )
+            negative_prompt_attention_mask = negative_prompt_attention_mask.view(
+                batch_size * num_images_per_prompt, -1
+            )
 
-        return prompt_embeds, prompt_attention_mask, negative_prompt_embeds, negative_prompt_attention_mask
+        return (
+            prompt_embeds,
+            prompt_attention_mask,
+            negative_prompt_embeds,
+            negative_prompt_attention_mask,
+        )
 
     @property
     def num_timesteps(self):
@@ -548,7 +598,10 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
             ratio = (max_pixels / cur_pixels) ** 0.5
             ratio = min(ratio, 1.0)
 
-            height, width = int(height * ratio) // 16 * 16, int(width * ratio) // 16 * 16
+            height, width = (
+                int(height * ratio) // 16 * 16,
+                int(width * ratio) // 16 * 16,
+            )
 
         if len(input_images) == 0:
             self._image_guidance_scale = 1
@@ -598,9 +651,15 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
             image = self.image_processor.postprocess(image, output_type=output_type)
         else:
             image = [
-                F.interpolate(image[:, i], size=(ori_height, ori_width), mode="bilinear") for i in range(image.shape[1])
+                F.interpolate(
+                    image[:, i], size=(ori_height, ori_width), mode="bilinear"
+                )
+                for i in range(image.shape[1])
             ]
-            image = [self.image_processor.postprocess(x, output_type=output_type) for x in image]
+            image = [
+                self.image_processor.postprocess(x, output_type=output_type)
+                for x in image
+            ]
             image = torch.stack(image, dim=1)
 
         # Offload all models
@@ -631,16 +690,28 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
         batch_size = latents.shape[0]
 
         timesteps, num_inference_steps = retrieve_timesteps(
-            self.scheduler, num_inference_steps, device, timesteps, num_tokens=latents.shape[-2] * latents.shape[-1]
+            self.scheduler,
+            num_inference_steps,
+            device,
+            timesteps,
+            num_tokens=latents.shape[-2] * latents.shape[-1],
         )
-        num_warmup_steps = max(len(timesteps) - num_inference_steps * self.scheduler.order, 0)
+        num_warmup_steps = max(
+            len(timesteps) - num_inference_steps * self.scheduler.order, 0
+        )
         self._num_timesteps = len(timesteps)
 
         enable_taylorseer = getattr(self, "enable_taylorseer", False)
         if enable_taylorseer:
-            model_pred_cache_dic, model_pred_current = cache_init(self, num_inference_steps)
-            model_pred_ref_cache_dic, model_pred_ref_current = cache_init(self, num_inference_steps)
-            model_pred_uncond_cache_dic, model_pred_uncond_current = cache_init(self, num_inference_steps)
+            model_pred_cache_dic, model_pred_current = cache_init(
+                self, num_inference_steps
+            )
+            model_pred_ref_cache_dic, model_pred_ref_current = cache_init(
+                self, num_inference_steps
+            )
+            model_pred_uncond_cache_dic, model_pred_uncond_current = cache_init(
+                self, num_inference_steps
+            )
             self.transformer.enable_taylorseer = True
         elif self.transformer.enable_teacache:
             # Use different TeaCacheParams for different conditions
@@ -654,7 +725,9 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                     self.transformer.cache_dic = model_pred_cache_dic
                     self.transformer.current = model_pred_current
                 elif self.transformer.enable_teacache:
-                    teacache_params.is_first_or_last_step = i == 0 or i == len(timesteps) - 1
+                    teacache_params.is_first_or_last_step = (
+                        i == 0 or i == len(timesteps) - 1
+                    )
                     self.transformer.teacache_params = teacache_params
 
                 model_pred = self.predict(
@@ -666,10 +739,14 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                     ref_image_hidden_states=ref_latents,
                 )
                 text_guidance_scale = (
-                    self.text_guidance_scale if self.cfg_range[0] <= i / len(timesteps) <= self.cfg_range[1] else 1.0
+                    self.text_guidance_scale
+                    if self.cfg_range[0] <= i / len(timesteps) <= self.cfg_range[1]
+                    else 1.0
                 )
                 image_guidance_scale = (
-                    self.image_guidance_scale if self.cfg_range[0] <= i / len(timesteps) <= self.cfg_range[1] else 1.0
+                    self.image_guidance_scale
+                    if self.cfg_range[0] <= i / len(timesteps) <= self.cfg_range[1]
+                    else 1.0
                 )
 
                 if text_guidance_scale > 1.0 and image_guidance_scale > 1.0:
@@ -677,7 +754,9 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                         self.transformer.cache_dic = model_pred_ref_cache_dic
                         self.transformer.current = model_pred_ref_current
                     elif self.transformer.enable_teacache:
-                        teacache_params_ref.is_first_or_last_step = i == 0 or i == len(timesteps) - 1
+                        teacache_params_ref.is_first_or_last_step = (
+                            i == 0 or i == len(timesteps) - 1
+                        )
                         self.transformer.teacache_params = teacache_params_ref
 
                     model_pred_ref = self.predict(
@@ -693,7 +772,9 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                         self.transformer.cache_dic = model_pred_uncond_cache_dic
                         self.transformer.current = model_pred_uncond_current
                     elif self.transformer.enable_teacache:
-                        teacache_params_uncond.is_first_or_last_step = i == 0 or i == len(timesteps) - 1
+                        teacache_params_uncond.is_first_or_last_step = (
+                            i == 0 or i == len(timesteps) - 1
+                        )
                         self.transformer.teacache_params = teacache_params_uncond
 
                     model_pred_uncond = self.predict(
@@ -715,7 +796,9 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                         self.transformer.cache_dic = model_pred_uncond_cache_dic
                         self.transformer.current = model_pred_uncond_current
                     elif self.transformer.enable_teacache:
-                        teacache_params_uncond.is_first_or_last_step = i == 0 or i == len(timesteps) - 1
+                        teacache_params_uncond.is_first_or_last_step = (
+                            i == 0 or i == len(timesteps) - 1
+                        )
                         self.transformer.teacache_params = teacache_params_uncond
 
                     model_pred_uncond = self.predict(
@@ -726,20 +809,30 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
                         prompt_attention_mask=negative_prompt_attention_mask,
                         ref_image_hidden_states=None,
                     )
-                    model_pred = model_pred_uncond + text_guidance_scale * (model_pred - model_pred_uncond)
+                    model_pred = model_pred_uncond + text_guidance_scale * (
+                        model_pred - model_pred_uncond
+                    )
 
-                latents = self.scheduler.step(model_pred, t, latents, return_dict=False)[0]
+                latents = self.scheduler.step(
+                    model_pred, t, latents, return_dict=False
+                )[0]
 
                 latents = latents.to(dtype=dtype)
 
-                if i == len(timesteps) - 1 or ((i + 1) > num_warmup_steps and (i + 1) % self.scheduler.order == 0):
+                if i == len(timesteps) - 1 or (
+                    (i + 1) > num_warmup_steps and (i + 1) % self.scheduler.order == 0
+                ):
                     progress_bar.update()
 
                 if step_func is not None:
                     step_func(i, self._num_timesteps)
 
         if enable_taylorseer:
-            del model_pred_cache_dic, model_pred_ref_cache_dic, model_pred_uncond_cache_dic
+            del (
+                model_pred_cache_dic,
+                model_pred_ref_cache_dic,
+                model_pred_uncond_cache_dic,
+            )
             del model_pred_current, model_pred_ref_current, model_pred_uncond_current
 
         latents = latents.to(dtype=dtype)
@@ -753,7 +846,10 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
         if len(latents.shape) == 4:
             image = self.vae.decode(latents, return_dict=False)[0]
         else:
-            image = [self.vae.decode(latents[:, i], return_dict=False)[0] for i in range(latents.shape[1])]
+            image = [
+                self.vae.decode(latents[:, i], return_dict=False)[0]
+                for i in range(latents.shape[1])
+            ]
             image = torch.stack(image, dim=1)
 
         return image
@@ -779,11 +875,18 @@ class OmniGen2Pipeline(DiffusionPipeline, OmniGen2LoraLoaderMixin):
             is_temporal = True
 
         optional_kwargs = {}
-        if "ref_image_hidden_states" in set(inspect.signature(self.transformer.forward).parameters.keys()):
+        if "ref_image_hidden_states" in set(
+            inspect.signature(self.transformer.forward).parameters.keys()
+        ):
             optional_kwargs["ref_image_hidden_states"] = ref_image_hidden_states
 
         model_pred = self.transformer(
-            latents, timestep, prompt_embeds, freqs_cis, prompt_attention_mask, **optional_kwargs
+            latents,
+            timestep,
+            prompt_embeds,
+            freqs_cis,
+            prompt_attention_mask,
+            **optional_kwargs,
         )
 
         if is_temporal:

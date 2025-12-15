@@ -53,7 +53,7 @@ TRANSFORMER_NAME = "transformer"
 
 class OmniGen2LoraLoaderMixin(LoraBaseMixin):
     r"""
-    Load LoRA layers into [`OmniGen2Transformer2DModel`]. Specific to [`OmniGen2Pipeline`].
+    Load LoRA layers into [`OmniGen2Transformer3DModel`]. Specific to [`FOFPredPipeline`].
     """
 
     _lora_loadable_modules = ["transformer"]

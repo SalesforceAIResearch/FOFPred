@@ -1,10 +1,9 @@
-# README
+# FOFPred: Language Driven Future Optical Flow Prediction
 
-A repo containing all the basic file templates and general guidelines for any AI open source project at Salesforce.
 
-## Usage
+## Interactive Demo
 
-It's required that all files must be placed at the top level of your repository.
-
-> **NOTE** Your README should contain detailed, useful information about the project!
-
+```bash
+export PYTHONPATH=$PYTHONPATH:$PWD
+python app.py 
+```
