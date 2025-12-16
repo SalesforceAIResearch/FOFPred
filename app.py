@@ -6,13 +6,15 @@ import gradio as gr
 import numpy as np
 import torch
 from accelerate import Accelerator
+from diffusers import AutoencoderKL
 from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PIL import Image
 from torchvision.transforms.functional import to_tensor
+from transformers import Qwen2_5_VLForConditionalGeneration, Qwen2_5_VLProcessor
 
 from fofpred.dataset.ssv2 import flow_utils
-from fofpred.models.transformers.transformer_omnigen2 import OmniGen2Transformer3DModel
+from fofpred.models.transformers import OmniGen2Transformer3DModel
 from fofpred.pipelines.fofpred.pipeline_fofpred import FOFPredPipeline
 from fofpred.schedulers.scheduling_flow_match_euler_discrete import (
     FlowMatchEulerDiscreteScheduler,
@@ -21,7 +23,7 @@ from fofpred.utils.img_util import create_collage
 
 NEGATIVE_PROMPT = ""
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-
+HF_MODEL_PATH = "Salesforce/FOFPred"
 pipeline = None
 accelerator = None
 
@@ -160,15 +162,32 @@ def visualize_flow_cotracker_style(
 
 
 def load_pipeline(accelerator, weight_dtype, args):
-    pipeline = FOFPredPipeline.from_pretrained(
-        args.model_path,
-        torch_dtype=weight_dtype,
-        trust_remote_code=True,
+    # Load individual components from HuggingFace without trusting remote code
+    # This uses only the weights while relying on local pipeline code
+    transformer = OmniGen2Transformer3DModel.from_pretrained(
+        HF_MODEL_PATH, subfolder="transformer", torch_dtype=torch.bfloat16
     )
-    pipeline.transformer = OmniGen2Transformer3DModel.from_pretrained(
-        args.transformer_path,
-        torch_dtype=weight_dtype,
+    vae = AutoencoderKL.from_pretrained(
+        HF_MODEL_PATH, subfolder="vae", torch_dtype=torch.bfloat16
     )
+    # Use local scheduler (has custom set_timesteps with num_tokens support)
+    scheduler = FlowMatchEulerDiscreteScheduler()
+    mllm = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+        HF_MODEL_PATH, subfolder="mllm", torch_dtype=torch.bfloat16
+    )
+    processor = Qwen2_5_VLProcessor.from_pretrained(
+        HF_MODEL_PATH, subfolder="processor"
+    )
+
+    # Create pipeline using local FOFPredPipeline class
+    pipeline = FOFPredPipeline(
+        transformer=transformer,
+        vae=vae,
+        scheduler=scheduler,
+        mllm=mllm,
+        processor=processor,
+    )
+
     if args.enable_sequential_cpu_offload:
         pipeline.enable_sequential_cpu_offload()
     elif args.enable_model_cpu_offload:
