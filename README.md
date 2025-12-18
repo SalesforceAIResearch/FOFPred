@@ -8,6 +8,48 @@
 
 ---
 
+## 🚀 Quick Start
+
+```bash
+pip install diffusers==0.34.0
+```
+
+```python
+import torch
+from diffusers import DiffusionPipeline
+from PIL import Image
+
+pipeline = DiffusionPipeline.from_pretrained(
+    "Salesforce/FOFPred",
+    trust_remote_code=True,
+    torch_dtype=torch.bfloat16,
+).cuda()
+
+input_image = Image.open("/UPDATE/IMAGE/PATH")
+
+generator = torch.Generator(device="cuda").manual_seed(42)
+results = pipeline(
+    prompt="UPDATE/PROMPT",
+    input_images=[input_image],
+    width=256,
+    height=256,
+    max_input_image_side_length=512,
+    max_pixels=65536,
+    num_inference_steps=1,
+    max_sequence_length=1024,
+    text_guidance_scale=5.0,
+    image_guidance_scale=2.0,
+    negative_prompt="",
+    generator=generator,
+    output_type="pt",
+    frame_count=4,
+)
+
+output_tensor = results.images[0]  # [F, C, H, W]
+```
+
+---
+
 ## ✨ Features
 
 - **Language-Guided Flow Prediction** — Control motion predictions using natural language descriptions
@@ -50,7 +92,7 @@ conda install ffmpeg
 
 ---
 
-## 🚀 Quick Start
+## 🏃 Inference 
 
 ### Interactive Demo
 
